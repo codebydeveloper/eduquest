@@ -1,0 +1,352 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  TEACHER
+  ADMIN
+  PARENT
+}
+
+enum Tier {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+  DIAMOND
+}
+
+enum TestStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum TestAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  AUTO_SUBMITTED
+}
+
+enum XpSource {
+  TEST_COMPLETION
+  STREAK_BONUS
+  BADGE
+  DAILY_LOGIN
+  CHALLENGE_COMPLETION
+}
+
+enum ScratchCardStatus {
+  PENDING
+  SCRATCHED
+  REDEEMED
+  EXPIRED
+  VOID
+}
+
+model Institute {
+  id        String   @id @default(uuid())
+  name      String
+  city      String?
+  subdomain String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  batches              Batch[]
+  subjects             Subject[]
+  studentProfiles      StudentProfile[]
+  teacherProfiles      TeacherProfile[]
+  tests                Test[]
+  xpLogs               XpLog[]
+  scratchCardRewards   ScratchCardReward[]
+  leaderboardSnapshots LeaderboardSnapshot[]
+  rewardAuditLogs      RewardAuditLog[]
+}
+
+model Batch {
+  id          String   @id @default(uuid())
+  instituteId String
+  name        String
+  subject     String?
+  teacherId   String?
+  createdAt   DateTime @default(now())
+
+  institute       Institute        @relation(fields: [instituteId], references: [id])
+  teacher         TeacherProfile?  @relation(fields: [teacherId], references: [id])
+  studentProfiles StudentProfile[]
+  tests           Test[]
+
+  @@index([instituteId])
+}
+
+model Subject {
+  id          String   @id @default(uuid())
+  instituteId String
+  name        String
+  createdAt   DateTime @default(now())
+
+  institute Institute @relation(fields: [instituteId], references: [id])
+  tests     Test[]
+  questions Question[]
+
+  @@unique([instituteId, name])
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  phone        String?   @unique
+  passwordHash String
+  role         Role
+  name         String
+  avatarUrl    String?
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  studentProfile       StudentProfile?
+  teacherProfile       TeacherProfile?
+  rewardAuditLogs      RewardAuditLog[]
+}
+
+model StudentProfile {
+  id               String    @id @default(uuid())
+  userId           String    @unique
+  instituteId      String
+  batchId          String?
+  parentId         String?
+  xpTotal          Int       @default(0)
+  level            Int       @default(1)
+  tier             Tier      @default(BRONZE)
+  currentStreak    Int       @default(0)
+  longestStreak    Int       @default(0)
+  lastActivityDate DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user                 User                  @relation(fields: [userId], references: [id])
+  institute            Institute             @relation(fields: [instituteId], references: [id])
+  batch                Batch?                @relation(fields: [batchId], references: [id])
+  testAttempts         TestAttempt[]
+  xpLogs               XpLog[]
+  scratchCardRewards   ScratchCardReward[]
+  leaderboardSnapshots LeaderboardSnapshot[]
+
+  @@index([instituteId])
+  @@index([batchId])
+
+  isApproved       Boolean   @default(false)   // <-- YE ADD KARO
+}
+
+model TeacherProfile {
+  id                    String   @id @default(uuid())
+  userId                String   @unique
+  instituteId           String
+  subjectSpecialization String[]
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id])
+  institute Institute @relation(fields: [instituteId], references: [id])
+  batches   Batch[]
+  tests     Test[]
+
+  @@index([instituteId])
+}
+
+model Test {
+  id                 String     @id @default(uuid())
+  instituteId        String
+  createdByTeacherId String
+  batchId            String?
+  subjectId          String
+  title              String
+  durationMinutes    Int
+  totalMarks         Int        @default(0)
+  xpReward           Int        @default(0)
+  status             TestStatus @default(DRAFT)
+  scheduledAt        DateTime?
+  expiresAt          DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  institute    Institute      @relation(fields: [instituteId], references: [id])
+  teacher      TeacherProfile @relation(fields: [createdByTeacherId], references: [id])
+  batch        Batch?         @relation(fields: [batchId], references: [id])
+  subject      Subject        @relation(fields: [subjectId], references: [id])
+  questions    Question[]
+  testAttempts TestAttempt[]
+
+  @@index([instituteId])
+  @@index([createdByTeacherId])
+  @@index([batchId])
+}
+
+model Question {
+  id         String             @id @default(uuid())
+  testId     String
+  text       String
+  imageUrl   String?
+  topicId    String?
+  marks      Int                @default(1)
+  difficulty QuestionDifficulty @default(MEDIUM)
+  order      Int
+  createdAt  DateTime           @default(now())
+
+  test       Test       @relation(fields: [testId], references: [id], onDelete: Cascade)
+  subject    Subject?   @relation(fields: [topicId], references: [id])
+  options    Option[]
+  answerLogs AnswerLog[]
+
+  @@index([testId])
+}
+
+model Option {
+  id         String   @id @default(uuid())
+  questionId String
+  text       String
+  isCorrect  Boolean
+  order      Int
+  createdAt  DateTime @default(now())
+
+  question   Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answerLogs AnswerLog[]
+
+  @@index([questionId])
+}
+
+model TestAttempt {
+  id               String            @id @default(uuid())
+  studentId        String
+  testId           String
+  startedAt        DateTime          @default(now())
+  submittedAt      DateTime?
+  timeTakenSeconds Int?
+  score            Int?
+  totalMarks       Int
+  accuracyPercent  Float?
+  xpEarned         Int?
+  status           TestAttemptStatus @default(IN_PROGRESS)
+
+  student StudentProfile @relation(fields: [studentId], references: [id])
+  test    Test           @relation(fields: [testId], references: [id])
+  answers AnswerLog[]
+
+  @@index([studentId])
+  @@index([testId])
+}
+
+model AnswerLog {
+  id               String  @id @default(uuid())
+  testAttemptId    String
+  questionId       String
+  selectedOptionId String?
+  isCorrect        Boolean
+  timeTakenSeconds Int?
+  createdAt        DateTime @default(now())
+
+  testAttempt TestAttempt @relation(fields: [testAttemptId], references: [id], onDelete: Cascade)
+  question    Question    @relation(fields: [questionId], references: [id])
+  option      Option?     @relation(fields: [selectedOptionId], references: [id])
+
+  @@unique([testAttemptId, questionId])
+  @@index([testAttemptId])
+  @@index([questionId])
+}
+
+model XpLog {
+  id          String   @id @default(uuid())
+  studentId   String
+  instituteId String
+  source      XpSource
+  amount      Int
+  refId       String?
+  createdAt   DateTime @default(now())
+
+  student   StudentProfile @relation(fields: [studentId], references: [id])
+  institute Institute      @relation(fields: [instituteId], references: [id])
+
+  @@index([studentId])
+  @@index([instituteId])
+}
+
+model LevelDefinition {
+  level      Int    @id
+  xpRequired Int
+  title      String
+  tier       Tier
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model ScratchCardReward {
+  id                  String            @id @default(uuid())
+  studentId           String
+  instituteId         String
+  couponId            String            @unique
+  triggerRefId        String
+  rewardType          String
+  rewardValue         String
+  status              ScratchCardStatus @default(PENDING)
+  scratchedAt         DateTime?
+  expiresAt           DateTime
+  redeemedAt          DateTime?
+  redeemedByTeacherId String?
+
+  student   StudentProfile @relation(fields: [studentId], references: [id])
+  institute Institute      @relation(fields: [instituteId], references: [id])
+
+  @@unique([studentId, triggerRefId])
+  @@index([studentId])
+  @@index([instituteId])
+}
+
+model LeaderboardSnapshot {
+  id         String   @id @default(uuid())
+  scopeType  String
+  scopeId    String
+  studentId  String
+  rank       Int
+  xpTotal    Int
+  periodType String
+  generatedAt DateTime @default(now())
+
+  student     StudentProfile @relation(fields: [studentId], references: [id])
+  institute   Institute      @relation(fields: [instituteId], references: [id])
+  instituteId String
+
+  @@index([instituteId, scopeType, periodType])
+  @@index([studentId])
+}
+
+model RewardAuditLog {
+  id            String   @id @default(uuid())
+  scratchCardId String
+  instituteId   String
+  eventType     String
+  actorUserId   String?
+  actorRole     Role?
+  ipAddress     String?
+  metadata      Json?
+  createdAt     DateTime @default(now())
+
+  institute Institute @relation(fields: [instituteId], references: [id])
+  user      User?     @relation(fields: [actorUserId], references: [id])
+
+  @@index([scratchCardId])
+  @@index([instituteId])
+}

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-lint-typecheck:
+    name: Build, Lint, Type-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.11.0'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Generates apps/api's @prisma/client types. Required before any
+      # type-check or build step touches apps/api — without this, every
+      # `import { PrismaClient } from '@prisma/client'` fails to resolve.
+      # Does not require a live database connection.
+      - name: Generate Prisma Client
+        run: npm run prisma:generate --workspace=@eduquest/api
+
+      # Turbo's pipeline (turbo.json) declares `build` as depending on
+      # `^build`, so this correctly builds packages/shared before apps/api
+      # and apps/web — both of which import @eduquest/shared's compiled
+      # dist/ output, not its TypeScript source directly.
+      - name: Build
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run type-check
